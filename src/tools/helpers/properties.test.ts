@@ -1221,12 +1221,126 @@ describe('buildSchemaMap', () => {
     expect(out.Tags.options).toEqual(['x', 'y'])
   })
 
+  it('includes single-property relation target database_id and data_source_id', () => {
+    const out = buildSchemaMap({
+      Project: {
+        type: 'relation',
+        id: 'p-rel',
+        relation: {
+          database_id: 'db-target',
+          data_source_id: 'ds-target',
+          type: 'single_property',
+          single_property: {}
+        }
+      }
+    })
+    expect(out.Project).toEqual({
+      type: 'relation',
+      id: 'p-rel',
+      database_id: 'db-target',
+      data_source_id: 'ds-target'
+    })
+  })
+
+  it('includes dual-property relation target and synced_property fields', () => {
+    const out = buildSchemaMap({
+      Tasks: {
+        type: 'relation',
+        id: 'p-rel-dual',
+        relation: {
+          database_id: 'db-tasks',
+          data_source_id: 'ds-tasks',
+          type: 'dual_property',
+          dual_property: {
+            synced_property_id: 'p-sync',
+            synced_property_name: 'Project'
+          }
+        }
+      }
+    })
+    expect(out.Tasks).toEqual({
+      type: 'relation',
+      id: 'p-rel-dual',
+      database_id: 'db-tasks',
+      data_source_id: 'ds-tasks',
+      synced_property_id: 'p-sync',
+      synced_property_name: 'Project'
+    })
+  })
+
+  it('includes legacy relation database_id without inventing missing fields', () => {
+    const out = buildSchemaMap({
+      Legacy: {
+        type: 'relation',
+        id: 'p-legacy',
+        relation: {
+          database_id: 'db-legacy'
+        }
+      }
+    })
+    expect(out.Legacy).toEqual({
+      type: 'relation',
+      id: 'p-legacy',
+      database_id: 'db-legacy'
+    })
+  })
+
+  it('includes rollup configuration fields', () => {
+    const out = buildSchemaMap({
+      TotalHours: {
+        type: 'rollup',
+        id: 'p-roll',
+        rollup: {
+          function: 'sum',
+          relation_property_id: 'p-rel',
+          relation_property_name: 'Tasks',
+          rollup_property_id: 'p-hrs',
+          rollup_property_name: 'Hours'
+        }
+      }
+    })
+    expect(out.TotalHours).toEqual({
+      type: 'rollup',
+      id: 'p-roll',
+      function: 'sum',
+      relation_property_id: 'p-rel',
+      relation_property_name: 'Tasks',
+      rollup_property_id: 'p-hrs',
+      rollup_property_name: 'Hours'
+    })
+  })
+
   it('skips options when includeOptions=false', () => {
     const out = buildSchemaMap(
-      { Status: { type: 'select', id: 'p2', select: { options: [{ name: 'A' }] } } },
+      {
+        Status: { type: 'select', id: 'p2', select: { options: [{ name: 'A' }] } },
+        Project: {
+          type: 'relation',
+          id: 'p-rel',
+          relation: {
+            database_id: 'db-target',
+            data_source_id: 'ds-target',
+            type: 'dual_property',
+            dual_property: { synced_property_id: 'p-sync', synced_property_name: 'Items' }
+          }
+        },
+        Total: {
+          type: 'rollup',
+          id: 'p-roll',
+          rollup: {
+            function: 'count',
+            relation_property_id: 'p-rel',
+            relation_property_name: 'Project',
+            rollup_property_id: 'title',
+            rollup_property_name: 'Name'
+          }
+        }
+      },
       { includeOptions: false }
     )
     expect(out.Status).toEqual({ type: 'select', id: 'p2' })
+    expect(out.Project).toEqual({ type: 'relation', id: 'p-rel' })
+    expect(out.Total).toEqual({ type: 'rollup', id: 'p-roll' })
   })
 
   it('returns empty object for undefined input', () => {

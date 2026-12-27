@@ -232,6 +232,7 @@ export async function getDatabase(notion: Client, input: DatabasesInput): Promis
     is_inline: database.is_inline,
     created_time: database.created_time,
     last_edited_time: database.last_edited_time,
+    parent: database.parent ?? null,
     data_source: dataSourceInfo,
     schema
   }

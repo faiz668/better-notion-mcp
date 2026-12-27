@@ -441,9 +441,39 @@ describe('pages', () => {
         archived: false,
         icon: null,
         cover: null,
+        parent: null,
         properties: { Name: 'Test' },
         content: '# Mock markdown',
         block_count: 1
+      })
+    })
+
+    it('preserves full parent object including data_source_id and database_id', async () => {
+      mockNotion.pages.retrieve.mockResolvedValue({
+        id: 'page-parent-test',
+        url: 'https://notion.so/page-parent-test',
+        created_time: '2024-01-01T00:00:00.000Z',
+        last_edited_time: '2024-01-02T00:00:00.000Z',
+        archived: false,
+        parent: {
+          type: 'data_source_id',
+          data_source_id: 'ds-1',
+          database_id: 'db-1'
+        },
+        properties: {}
+      })
+      mockNotion.blocks.children.list.mockResolvedValue({
+        results: [],
+        next_cursor: null,
+        has_more: false
+      })
+
+      const result = (await pages(mockNotion as any, { action: 'get', page_id: 'page-parent-test' })) as GetPageResult
+
+      expect(result.parent).toEqual({
+        type: 'data_source_id',
+        data_source_id: 'ds-1',
+        database_id: 'db-1'
       })
     })
 

@@ -3,6 +3,8 @@
  * Notion API 2025-09-03
  */
 
+import type { DatabaseObjectResponse } from '@notionhq/client'
+
 /**
  * Aggregation types for `aggregate` and `group_by` actions.
  * Computed client-side over the result set; no Notion API call.
@@ -175,6 +177,7 @@ export interface GetDatabaseResponse {
   is_inline: boolean
   created_time: string
   last_edited_time: string
+  parent: DatabaseObjectResponse['parent'] | null
   data_source: {
     id: string
     name: string

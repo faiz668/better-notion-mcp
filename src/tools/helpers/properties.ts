@@ -315,11 +315,19 @@ export interface SchemaMapEntry {
   id: string
   options?: string[]
   expression?: string
+  database_id?: string
+  data_source_id?: string
+  synced_property_id?: string
+  synced_property_name?: string
+  function?: string
+  relation_property_id?: string
+  relation_property_name?: string
+  rollup_property_id?: string
+  rollup_property_name?: string
 }
 
 /**
- * Build a `{ name: { type, id, options?, expression? } }` map from a Notion
- * data-source properties payload.
+ * Build a schema metadata map from a Notion data-source properties payload.
  *
  * Used by:
  * - `getDatabase` (full metadata with `includeOptions: true` default)
@@ -346,6 +354,23 @@ export function buildSchemaMap(
         entry.options = p.multi_select.options.map((o: any) => o.name)
       } else if (p.type === 'formula' && p.formula) {
         entry.expression = p.formula.expression
+      } else if (p.type === 'relation' && p.relation) {
+        if (p.relation.database_id) entry.database_id = p.relation.database_id
+        if (p.relation.data_source_id) entry.data_source_id = p.relation.data_source_id
+        if (p.relation.dual_property) {
+          if (p.relation.dual_property.synced_property_id) {
+            entry.synced_property_id = p.relation.dual_property.synced_property_id
+          }
+          if (p.relation.dual_property.synced_property_name) {
+            entry.synced_property_name = p.relation.dual_property.synced_property_name
+          }
+        }
+      } else if (p.type === 'rollup' && p.rollup) {
+        if (p.rollup.function) entry.function = p.rollup.function
+        if (p.rollup.relation_property_id) entry.relation_property_id = p.rollup.relation_property_id
+        if (p.rollup.relation_property_name) entry.relation_property_name = p.rollup.relation_property_name
+        if (p.rollup.rollup_property_id) entry.rollup_property_id = p.rollup.rollup_property_id
+        if (p.rollup.rollup_property_name) entry.rollup_property_name = p.rollup.rollup_property_name
       }
     }
     schema[name] = entry

@@ -285,6 +285,7 @@ describe('databases/containers', () => {
         is_inline: false,
         created_time: '2025-01-01T00:00:00.000Z',
         last_edited_time: '2025-01-02T00:00:00.000Z',
+        parent: { type: 'page_id', page_id: 'page-parent-1' },
         data_sources: [{ id: 'ds-123', name: 'Main' }]
       })
       mockNotion.dataSources.retrieve.mockResolvedValueOnce({
@@ -303,11 +304,28 @@ describe('databases/containers', () => {
         is_inline: false,
         created_time: '2025-01-01T00:00:00.000Z',
         last_edited_time: '2025-01-02T00:00:00.000Z',
+        parent: { type: 'page_id', page_id: 'page-parent-1' },
         data_source: { id: 'ds-123', name: 'Main' },
         schema: {
           Name: { id: 'title-id', type: 'title' }
         }
       })
+    })
+
+    it('returns null parent when missing from database response', async () => {
+      mockNotion.databases.retrieve.mockResolvedValueOnce({
+        id: 'db-123',
+        title: [{ plain_text: 'DB Title' }],
+        description: [],
+        url: 'https://notion.so/db-123',
+        is_inline: false,
+        created_time: '2025-01-01T00:00:00.000Z',
+        last_edited_time: '2025-01-02T00:00:00.000Z',
+        data_sources: []
+      })
+
+      const res = await getDatabase(notion, { action: 'get', database_id: 'db-123' })
+      expect(res.parent).toBeNull()
     })
   })
 

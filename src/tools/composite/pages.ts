@@ -71,6 +71,7 @@ export interface GetPageResult {
   archived: boolean
   icon: any
   cover: any
+  parent: PageObjectResponse['parent'] | null
   properties: Record<string, any>
   content: string
   block_count: number
@@ -575,6 +576,7 @@ async function getPage(notion: Client, input: PagesInput): Promise<GetPageResult
     archived: page.archived,
     icon: page.icon || null,
     cover: page.cover || null,
+    parent: page.parent ?? null,
     properties,
     content: markdown,
     block_count: blocks.length

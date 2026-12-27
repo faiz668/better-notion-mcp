@@ -201,11 +201,69 @@ describe('databases', () => {
         is_inline: false,
         created_time: '2025-01-01T00:00:00.000Z',
         last_edited_time: '2025-01-02T00:00:00.000Z',
+        parent: null,
         data_source: { id: 'ds-1', name: 'Source 1' },
         schema: {
           Name: { type: 'title', id: 'prop-1' },
           Status: { type: 'select', id: 'prop-2', options: ['Active', 'Done'] }
         }
+      })
+    })
+
+    it('should include parent, relation config, and rollup config', async () => {
+      mockNotion.databases.retrieve.mockResolvedValueOnce(
+        makeDbRetrieveResponse({ parent: { type: 'block_id', block_id: 'blk-1' } })
+      )
+      mockNotion.dataSources.retrieve.mockResolvedValueOnce(
+        makeDataSourceResponse({
+          properties: {
+            Items: {
+              type: 'relation',
+              id: 'prop-rel',
+              relation: {
+                database_id: 'db-items',
+                data_source_id: 'ds-items',
+                type: 'dual_property',
+                dual_property: {
+                  synced_property_id: 'prop-back',
+                  synced_property_name: 'Parent DB'
+                }
+              }
+            },
+            Total: {
+              type: 'rollup',
+              id: 'prop-roll',
+              rollup: {
+                function: 'sum',
+                relation_property_id: 'prop-rel',
+                relation_property_name: 'Items',
+                rollup_property_id: 'prop-amt',
+                rollup_property_name: 'Amount'
+              }
+            }
+          }
+        })
+      )
+
+      const result = (await databases(notion, { action: 'get', database_id: 'db-1' })) as GetDatabaseResponse
+
+      expect(result.parent).toEqual({ type: 'block_id', block_id: 'blk-1' })
+      expect(result.schema.Items).toEqual({
+        type: 'relation',
+        id: 'prop-rel',
+        database_id: 'db-items',
+        data_source_id: 'ds-items',
+        synced_property_id: 'prop-back',
+        synced_property_name: 'Parent DB'
+      })
+      expect(result.schema.Total).toEqual({
+        type: 'rollup',
+        id: 'prop-roll',
+        function: 'sum',
+        relation_property_id: 'prop-rel',
+        relation_property_name: 'Items',
+        rollup_property_id: 'prop-amt',
+        rollup_property_name: 'Amount'
       })
     })
 
