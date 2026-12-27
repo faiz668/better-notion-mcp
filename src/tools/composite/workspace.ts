@@ -32,6 +32,12 @@ export interface WorkspaceSearchResultItem {
     type: string
     id?: string
     title?: string
+    page_id?: string
+    database_id?: string
+    data_source_id?: string
+    block_id?: string
+    agent_id?: string
+    workspace?: true
   }
 }
 
@@ -113,6 +119,28 @@ export function getItemTitle(item: any): string {
   }
 
   return 'Untitled'
+}
+
+/**
+ * Resolve the primary parent identifier matching parent.type so downstream
+ * parent-title lookups hit the right endpoint (e.g. data_source_id vs database_id).
+ */
+function getPrimaryParentId(parent: any): string | undefined {
+  if (!parent) return undefined
+  switch (parent.type) {
+    case 'page_id':
+      return parent.page_id
+    case 'data_source_id':
+      return parent.data_source_id
+    case 'database_id':
+      return parent.database_id
+    case 'block_id':
+      return parent.block_id
+    case 'agent_id':
+      return parent.agent_id
+    default:
+      return parent.page_id || parent.data_source_id || parent.database_id || parent.block_id || parent.agent_id
+  }
 }
 
 /**
@@ -329,10 +357,8 @@ export async function workspace(notion: Client, input: WorkspaceInput): Promise<
           const allMatching = results.filter((item: any) => {
             const p = item.parent
             if (!p) return false
-            const itemParentId = normalizeId(
-              p.page_id || p.database_id || p.block_id || p.data_source_id || ''
-            ).toLowerCase()
-            return itemParentId === targetParentId
+            const candidateIds = [p.page_id, p.database_id, p.block_id, p.data_source_id, p.agent_id]
+            return candidateIds.some((id) => id && normalizeId(id).toLowerCase() === targetParentId)
           })
           if (input.limit && input.limit > 0 && allMatching.length > input.limit) {
             filteredResults = allMatching.slice(0, input.limit)
@@ -354,13 +380,14 @@ export async function workspace(notion: Client, input: WorkspaceInput): Promise<
           }
           if (item.parent) {
             result.parent = {
+              ...item.parent,
               type: item.parent.type,
-              id: item.parent.page_id || item.parent.database_id || item.parent.block_id || item.parent.data_source_id
+              id: getPrimaryParentId(item.parent)
             }
           }
-          // For data_source objects, include the parent database_id
-          // This lets callers use either ID with the databases tool
-          if (item.object === 'data_source' && item.parent?.database_id) {
+          // Include top-level database_id whenever parent references a database
+          // (both data_source objects and database-row pages under API 2025-09-03)
+          if (item.parent?.database_id) {
             result.database_id = item.parent.database_id
           }
           formattedResults[i] = result

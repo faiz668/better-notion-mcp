@@ -410,8 +410,51 @@ describe('workspace', () => {
 
       expect(res.results).toHaveLength(1)
       expect(res.results[0].id).toBe('page-1')
-      expect(res.results[0].parent).toEqual({ type: 'page_id', id: 'parent-123' })
+      expect(res.results[0].parent).toEqual({ type: 'page_id', page_id: 'parent-123', id: 'parent-123' })
       expect(res.total).toBe(1)
+    })
+
+    it('filters search results by both database_id and data_source_id on data_source_id-parented page rows', async () => {
+      mockNotion.search.mockResolvedValue({
+        results: [
+          {
+            id: 'row-1',
+            object: 'page',
+            properties: { title: { title: [{ plain_text: 'Row Item' }] } },
+            url: 'https://notion.so/row-1',
+            last_edited_time: '2026-01-01',
+            parent: { type: 'data_source_id', data_source_id: 'ds-aaa', database_id: 'db-bbb' }
+          }
+        ],
+        next_cursor: null,
+        has_more: false
+      })
+      mockNotion.dataSources.retrieve.mockResolvedValue({
+        id: 'ds-aaa',
+        object: 'data_source',
+        title: [{ plain_text: 'Tasks Source' }]
+      })
+
+      const byDb = (await workspace(mockNotion as any, {
+        action: 'search',
+        parent_id: 'db-bbb'
+      })) as Extract<WorkspaceResult, { action: 'search' }>
+      expect(byDb.results).toHaveLength(1)
+      expect(byDb.results[0].database_id).toBe('db-bbb')
+      expect(byDb.results[0].parent).toEqual({
+        type: 'data_source_id',
+        data_source_id: 'ds-aaa',
+        database_id: 'db-bbb',
+        id: 'ds-aaa',
+        title: 'Tasks Source'
+      })
+
+      const byDs = (await workspace(mockNotion as any, {
+        action: 'search',
+        parent_id: 'ds-aaa'
+      })) as Extract<WorkspaceResult, { action: 'search' }>
+      expect(byDs.results).toHaveLength(1)
+      expect(byDs.results[0].database_id).toBe('db-bbb')
     })
 
     it('normalizes UUID hyphens when filtering by parent_id', async () => {
@@ -448,6 +491,7 @@ describe('workspace', () => {
       expect(resDb.results[0].id).toBe('page-1')
       expect(resDb.results[0].parent).toEqual({
         type: 'database_id',
+        database_id: '12345678-1234-1234-1234-123456789abc',
         id: '12345678-1234-1234-1234-123456789abc'
       })
 
@@ -461,6 +505,7 @@ describe('workspace', () => {
       expect(resBlock.results[0].id).toBe('page-2')
       expect(resBlock.results[0].parent).toEqual({
         type: 'block_id',
+        block_id: 'abcdef01-abcd-abcd-abcd-abcdef012345',
         id: 'abcdef01-abcd-abcd-abcd-abcdef012345'
       })
     })
@@ -486,7 +531,7 @@ describe('workspace', () => {
         { action: 'search' }
       >
 
-      expect(res.results[0].parent).toEqual({ type: 'workspace', id: undefined, title: 'Workspace' })
+      expect(res.results[0].parent).toEqual({ type: 'workspace', workspace: true, id: undefined, title: 'Workspace' })
     })
 
     describe('parent title resolution and caching', () => {
@@ -547,7 +592,15 @@ describe('workspace', () => {
               properties: { title: { title: [{ plain_text: 'Row Page' }] } },
               url: 'https://notion.so/child-p3',
               last_edited_time: '2026-01-01',
-              parent: { type: 'data_source_id', data_source_id: 'ext-ds-77' }
+              parent: { type: 'data_source_id', data_source_id: 'ext-ds-77', database_id: 'ext-db-77' }
+            },
+            {
+              id: 'child-p4',
+              object: 'page',
+              properties: { title: { title: [{ plain_text: 'Agent Page' }] } },
+              url: 'https://notion.so/child-p4',
+              last_edited_time: '2026-01-01',
+              parent: { type: 'agent_id', agent_id: 'ext-agent-66' }
             }
           ],
           next_cursor: null,
@@ -577,18 +630,29 @@ describe('workspace', () => {
 
         expect(res.results[0].parent).toEqual({
           type: 'page_id',
+          page_id: 'ext-page-99',
           id: 'ext-page-99',
           title: 'External Project Page'
         })
+        expect(res.results[1].database_id).toBe('ext-db-88')
         expect(res.results[1].parent).toEqual({
           type: 'database_id',
+          database_id: 'ext-db-88',
           id: 'ext-db-88',
           title: 'Project Management DB'
         })
+        expect(res.results[2].database_id).toBe('ext-db-77')
         expect(res.results[2].parent).toEqual({
           type: 'data_source_id',
+          data_source_id: 'ext-ds-77',
+          database_id: 'ext-db-77',
           id: 'ext-ds-77',
           title: 'Tasks Data Source'
+        })
+        expect(res.results[3].parent).toEqual({
+          type: 'agent_id',
+          agent_id: 'ext-agent-66',
+          id: 'ext-agent-66'
         })
         expect(mockNotion.pages.retrieve).toHaveBeenCalledWith({ page_id: 'ext-page-99' })
         expect(mockNotion.databases.retrieve).toHaveBeenCalledWith({ database_id: 'ext-db-88' })
@@ -623,6 +687,7 @@ describe('workspace', () => {
         expect(res.results[0].id).toBe('child-p1')
         expect(res.results[0].parent).toEqual({
           type: 'page_id',
+          page_id: 'private-parent-123',
           id: 'private-parent-123',
           title: undefined
         })
