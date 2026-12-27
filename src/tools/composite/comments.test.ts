@@ -15,13 +15,21 @@ const mockNotion = {
     delete: vi.fn()
   },
   blocks: {
-    retrieve: vi.fn()
+    retrieve: vi.fn(),
+    children: {
+      list: vi.fn()
+    }
   }
 }
 
 describe('commentsManage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockNotion.blocks.children.list.mockResolvedValue({
+      results: [],
+      next_cursor: null,
+      has_more: false
+    })
   })
 
   describe('list', () => {
@@ -202,6 +210,379 @@ describe('commentsManage', () => {
           page_id: 'page-1'
         })
       ).rejects.toThrow('Pagination failed')
+    })
+
+    it('should merge page-level and inline comments from body blocks', async () => {
+      mockNotion.blocks.children.list.mockResolvedValueOnce({
+        results: [
+          { id: 'block-1', type: 'paragraph', has_children: false },
+          { id: 'block-2', type: 'heading_2', has_children: false }
+        ],
+        next_cursor: null,
+        has_more: false
+      })
+      mockNotion.comments.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'page-1') {
+          return {
+            results: [
+              {
+                id: 'comment-page',
+                created_time: '2024-01-01',
+                created_by: { id: 'user-1' },
+                discussion_id: 'disc-page',
+                rich_text: [{ type: 'text', text: { content: 'Page comment' } }],
+                parent: { type: 'page_id', page_id: 'page-1' }
+              }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'block-2') {
+          return {
+            results: [
+              {
+                id: 'comment-inline',
+                created_time: '2024-01-02',
+                created_by: { id: 'user-2' },
+                discussion_id: 'disc-inline',
+                rich_text: [{ type: 'text', text: { content: 'Inline comment' } }],
+                parent: { type: 'block_id', block_id: 'block-2' }
+              }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+
+      const result = await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      expect(result.page_id).toBe('page-1')
+      expect(result.total_comments).toBe(2)
+      expect(result.results.map((c: any) => c.id)).toEqual(['comment-page', 'comment-inline'])
+      expect(result.results[1].parent).toEqual({ type: 'block_id', block_id: 'block-2' })
+      expect(mockNotion.blocks.children.list).toHaveBeenCalledWith({
+        block_id: 'page-1',
+        start_cursor: undefined,
+        page_size: 100
+      })
+      expect(mockNotion.comments.list).toHaveBeenCalledWith({ block_id: 'block-1', start_cursor: undefined })
+      expect(mockNotion.comments.list).toHaveBeenCalledWith({ block_id: 'block-2', start_cursor: undefined })
+    })
+
+    it('should recursively traverse nested body blocks including non-container types like to_do', async () => {
+      mockNotion.blocks.children.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'page-1') {
+          return {
+            results: [
+              { id: 'toggle-1', type: 'toggle', has_children: true },
+              { id: 'todo-1', type: 'to_do', has_children: true }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'toggle-1') {
+          return {
+            results: [{ id: 'col-list-1', type: 'column_list', has_children: true }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'col-list-1') {
+          return {
+            results: [{ id: 'col-1', type: 'column', has_children: true }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'col-1') {
+          return {
+            results: [{ id: 'deep-p', type: 'paragraph', has_children: false }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'todo-1') {
+          return {
+            results: [{ id: 'todo-child', type: 'paragraph', has_children: false }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+      mockNotion.comments.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'deep-p' || block_id === 'todo-child') {
+          return {
+            results: [
+              {
+                id: `comment-${block_id}`,
+                created_time: '2024-01-03',
+                created_by: { id: 'user-1' },
+                discussion_id: `disc-${block_id}`,
+                rich_text: [{ type: 'text', text: { content: `On ${block_id}` } }],
+                parent: { type: 'block_id', block_id }
+              }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+
+      const result = await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      expect(result.total_comments).toBe(2)
+      expect(result.results.map((c: any) => c.id)).toEqual(['comment-deep-p', 'comment-todo-child'])
+    })
+
+    it('should skip child_page and child_database blocks during traversal and comment listing', async () => {
+      mockNotion.blocks.children.list.mockResolvedValueOnce({
+        results: [
+          { id: 'child-page-1', type: 'child_page', has_children: true },
+          { id: 'child-db-1', type: 'child_database', has_children: true },
+          { id: 'p-1', type: 'paragraph', has_children: false }
+        ],
+        next_cursor: null,
+        has_more: false
+      })
+      mockNotion.comments.list.mockResolvedValue({
+        results: [],
+        next_cursor: null,
+        has_more: false
+      })
+
+      await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      const childrenCalls = mockNotion.blocks.children.list.mock.calls.map(([arg]) => arg.block_id)
+      const commentsCalls = mockNotion.comments.list.mock.calls.map(([arg]) => arg.block_id)
+      expect(childrenCalls).toEqual(['page-1'])
+      expect(commentsCalls).toEqual(['page-1', 'p-1'])
+    })
+
+    it('should paginate both body blocks and block comments', async () => {
+      mockNotion.blocks.children.list
+        .mockResolvedValueOnce({
+          results: [{ id: 'block-1', type: 'paragraph', has_children: false }],
+          next_cursor: 'block-cursor-2',
+          has_more: true
+        })
+        .mockResolvedValueOnce({
+          results: [{ id: 'block-2', type: 'paragraph', has_children: false }],
+          next_cursor: null,
+          has_more: false
+        })
+
+      mockNotion.comments.list.mockImplementation(
+        async ({ block_id, start_cursor }: { block_id: string; start_cursor?: string }) => {
+          if (block_id === 'block-2' && !start_cursor) {
+            return {
+              results: [
+                {
+                  id: 'c-b2-1',
+                  created_time: '2024-01-01',
+                  created_by: { id: 'u1' },
+                  discussion_id: 'd1',
+                  rich_text: [{ type: 'text', text: { content: 'First' } }],
+                  parent: { type: 'block_id', block_id: 'block-2' }
+                }
+              ],
+              next_cursor: 'comment-cursor-2',
+              has_more: true
+            }
+          }
+          if (block_id === 'block-2' && start_cursor === 'comment-cursor-2') {
+            return {
+              results: [
+                {
+                  id: 'c-b2-2',
+                  created_time: '2024-01-02',
+                  created_by: { id: 'u1' },
+                  discussion_id: 'd1',
+                  rich_text: [{ type: 'text', text: { content: 'Second' } }],
+                  parent: { type: 'block_id', block_id: 'block-2' }
+                }
+              ],
+              next_cursor: null,
+              has_more: false
+            }
+          }
+          return { results: [], next_cursor: null, has_more: false }
+        }
+      )
+
+      const result = await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      expect(result.total_comments).toBe(2)
+      expect(result.results.map((c: any) => c.id)).toEqual(['c-b2-1', 'c-b2-2'])
+    })
+
+    it('should deduplicate comments returned under multiple block IDs', async () => {
+      mockNotion.blocks.children.list.mockResolvedValueOnce({
+        results: [{ id: 'block-1', type: 'paragraph', has_children: false }],
+        next_cursor: null,
+        has_more: false
+      })
+      const sharedComment = {
+        id: 'comment-dup',
+        created_time: '2024-01-01',
+        created_by: { id: 'u1' },
+        discussion_id: 'd1',
+        rich_text: [{ type: 'text', text: { content: 'Shared' } }],
+        parent: { type: 'page_id', page_id: 'page-1' }
+      }
+      mockNotion.comments.list.mockResolvedValue({
+        results: [sharedComment],
+        next_cursor: null,
+        has_more: false
+      })
+
+      const result = await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      expect(result.total_comments).toBe(1)
+      expect(result.results).toHaveLength(1)
+      expect(result.results[0].id).toBe('comment-dup')
+    })
+
+    it('should skip inaccessible nested blocks without failing the whole listing', async () => {
+      mockNotion.blocks.children.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'page-1') {
+          return {
+            results: [
+              { id: 'synced-unshared', type: 'synced_block', has_children: true },
+              { id: 'block-gone', type: 'paragraph', has_children: false },
+              { id: 'block-ok', type: 'paragraph', has_children: false }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'synced-unshared') {
+          throw Object.assign(new Error('Restricted'), { code: 'restricted_resource' })
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+      mockNotion.comments.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'synced-unshared') {
+          throw Object.assign(new Error('Restricted'), { code: 'restricted_resource' })
+        }
+        if (block_id === 'block-gone') {
+          throw Object.assign(new Error('Not found'), { code: 'object_not_found' })
+        }
+        if (block_id === 'block-ok') {
+          return {
+            results: [
+              {
+                id: 'c-ok',
+                created_time: '2024-01-01',
+                created_by: { id: 'u1' },
+                discussion_id: 'd1',
+                rich_text: [{ type: 'text', text: { content: 'Still returned' } }],
+                parent: { type: 'block_id', block_id: 'block-ok' }
+              }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+
+      const result = await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      expect(result.total_comments).toBe(1)
+      expect(result.results[0].id).toBe('c-ok')
+    })
+
+    it('should propagate non-inaccessible errors from body block comments', async () => {
+      mockNotion.blocks.children.list.mockResolvedValueOnce({
+        results: [{ id: 'block-1', type: 'paragraph', has_children: false }],
+        next_cursor: null,
+        has_more: false
+      })
+      mockNotion.comments.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'block-1') {
+          throw Object.assign(new Error('Rate limited'), { code: 'rate_limited' })
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+
+      await expect(
+        commentsManage(mockNotion as any, {
+          action: 'list',
+          page_id: 'page-1'
+        })
+      ).rejects.toMatchObject({
+        code: 'RATE_LIMITED'
+      })
+    })
+
+    it('should stop recursing at max block depth and guard against cyclic block IDs', async () => {
+      mockNotion.blocks.children.list.mockImplementation(async ({ block_id }: { block_id: string }) => {
+        if (block_id === 'page-1') {
+          return {
+            results: [{ id: 'b1', type: 'toggle', has_children: true }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        if (block_id === 'b1') {
+          return {
+            results: [
+              { id: 'b1', type: 'toggle', has_children: true },
+              { id: 'b2', type: 'toggle', has_children: true }
+            ],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        const match = /^b(\d+)$/.exec(block_id)
+        if (match) {
+          const next = Number(match[1]) + 1
+          return {
+            results: [{ id: `b${next}`, type: 'toggle', has_children: true }],
+            next_cursor: null,
+            has_more: false
+          }
+        }
+        return { results: [], next_cursor: null, has_more: false }
+      })
+      mockNotion.comments.list.mockResolvedValue({
+        results: [],
+        next_cursor: null,
+        has_more: false
+      })
+
+      await commentsManage(mockNotion as any, {
+        action: 'list',
+        page_id: 'page-1'
+      })
+
+      const commentBlockIds = mockNotion.comments.list.mock.calls.map(([arg]) => arg.block_id)
+      // depth 0: page-1 -> b1; depth 1: b2; depth 2: b3; depth 3: b4; depth 4: b5 (max depth 5 stops recursing into b5)
+      expect(commentBlockIds).toEqual(['page-1', 'b1', 'b2', 'b3', 'b4', 'b5'])
     })
   })
 

@@ -5,8 +5,102 @@
 
 import type { Client } from '@notionhq/client'
 import { NotionMCPError, retryWithBackoff, throwUnknownAction, withErrorHandling } from '../helpers/errors.js'
-import { autoPaginate } from '../helpers/pagination.js'
+import { autoPaginate, ConcurrencyQueue } from '../helpers/pagination.js'
 import * as RichText from '../helpers/richtext.js'
+
+/** Block types representing separate pages/databases that should not be crawled for this page's comments */
+const SKIP_COMMENT_BLOCK_TYPES = new Set(['child_page', 'child_database'])
+
+/** Max recursion depth when traversing nested body blocks for inline comments */
+const MAX_COMMENT_BLOCK_DEPTH = 5
+
+/** Max concurrent Notion API requests when traversing blocks and listing block comments */
+const COMMENT_TRAVERSAL_CONCURRENCY = 5
+
+function isInaccessibleBlockError(error: any): boolean {
+  return error?.code === 'object_not_found' || error?.code === 'restricted_resource'
+}
+
+/**
+ * Recursively collect body block IDs for a page in document pre-order.
+ * Skips child_page/child_database containers so sub-page comments are not pulled in.
+ * Maps to: GET /v1/blocks/{id}/children
+ */
+async function collectBodyBlockIds(notion: Client, rootId: string): Promise<string[]> {
+  const queue = new ConcurrencyQueue(COMMENT_TRAVERSAL_CONCURRENCY)
+  const visited = new Set<string>([rootId])
+
+  const collectFrom = async (parentId: string, depth: number): Promise<string[]> => {
+    let children: any[]
+    try {
+      children = await queue.run(() =>
+        autoPaginate((cursor) =>
+          notion.blocks.children.list({
+            block_id: parentId,
+            start_cursor: cursor,
+            page_size: 100
+          })
+        )
+      )
+    } catch (error) {
+      if (depth > 0 && isInaccessibleBlockError(error)) {
+        return []
+      }
+      throw error
+    }
+
+    const validChildren: any[] = []
+    for (const block of children) {
+      if (!block?.id || SKIP_COMMENT_BLOCK_TYPES.has(block.type) || visited.has(block.id)) {
+        continue
+      }
+      visited.add(block.id)
+      validChildren.push(block)
+    }
+
+    const nestedIds = await Promise.all(
+      validChildren.map(async (block) => {
+        const subIds =
+          block.has_children && depth + 1 < MAX_COMMENT_BLOCK_DEPTH ? await collectFrom(block.id, depth + 1) : []
+        return [block.id as string, ...subIds]
+      })
+    )
+
+    return nestedIds.flat()
+  }
+
+  return collectFrom(rootId, 0)
+}
+
+/**
+ * Fetch comments for each body block ID with bounded concurrency, preserving input order.
+ * Skips individual blocks that are inaccessible or deleted.
+ * Maps to: GET /v1/comments
+ */
+async function listCommentsForBlocks(notion: Client, blockIds: string[]): Promise<any[][]> {
+  if (blockIds.length === 0) return []
+  const queue = new ConcurrencyQueue(COMMENT_TRAVERSAL_CONCURRENCY)
+
+  return Promise.all(
+    blockIds.map((blockId) =>
+      queue.run(async () => {
+        try {
+          return await autoPaginate((cursor) =>
+            notion.comments.list({
+              block_id: blockId,
+              start_cursor: cursor
+            })
+          )
+        } catch (error) {
+          if (isInaccessibleBlockError(error)) {
+            return []
+          }
+          throw error
+        }
+      })
+    )
+  )
+}
 
 export interface CommentsManageInput {
   page_id?: string
@@ -30,12 +124,24 @@ export async function commentsManage(notion: Client, input: CommentsManageInput)
           }
           const pageId: string = input.page_id
 
-          const comments = await autoPaginate(async (cursor) => {
+          const pageComments = await autoPaginate(async (cursor) => {
             return await notion.comments.list({
               block_id: pageId,
               start_cursor: cursor
             })
           })
+
+          // Inline comments are anchored on body blocks rather than the page itself
+          const bodyBlockIds = await collectBodyBlockIds(notion, pageId)
+          const blockCommentLists = await listCommentsForBlocks(notion, bodyBlockIds)
+
+          const seenIds = new Set<string>()
+          const comments: any[] = []
+          for (const comment of [...pageComments, ...blockCommentLists.flat()]) {
+            if (comment.id && seenIds.has(comment.id)) continue
+            if (comment.id) seenIds.add(comment.id)
+            comments.push(comment)
+          }
 
           return {
             page_id: input.page_id,
