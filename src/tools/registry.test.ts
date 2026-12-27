@@ -83,7 +83,8 @@ const EXPECTED_RESOURCE_URIS = [
   'notion://docs/workspace',
   'notion://docs/comments',
   'notion://docs/content_convert',
-  'notion://docs/file_uploads'
+  'notion://docs/file_uploads',
+  'notion://docs/config'
 ]
 
 /**
@@ -199,11 +200,11 @@ describe('registerTools', () => {
   })
 
   describe('ListResources handler', () => {
-    it('should return exactly 8 resources', async () => {
+    it('should return exactly 9 resources', async () => {
       const handler = server.getHandler(1)
       const result = await handler()
 
-      expect(result.resources).toHaveLength(8)
+      expect(result.resources).toHaveLength(9)
     })
 
     it('should return all expected resource URIs', async () => {

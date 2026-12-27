@@ -114,12 +114,12 @@ describe('tool-definitions', () => {
   })
 
   describe('RESOURCES metadata', () => {
-    it('should export 8 documentation resources', () => {
-      expect(RESOURCES).toHaveLength(8)
+    it('should export 9 documentation resources', () => {
+      expect(RESOURCES).toHaveLength(9)
     })
 
     it('should precompute resources with markdown mimeType', () => {
-      expect(PRECOMPUTED_RESOURCES).toHaveLength(8)
+      expect(PRECOMPUTED_RESOURCES).toHaveLength(9)
       for (const r of PRECOMPUTED_RESOURCES) {
         expect(r.mimeType).toBe('text/markdown')
         expect(r.uri).toMatch(/^notion:\/\/docs\//)
@@ -127,9 +127,11 @@ describe('tool-definitions', () => {
     })
 
     it('should precompute O(1) resource map and available URIs string', () => {
-      expect(RESOURCE_MAP.size).toBe(8)
+      expect(RESOURCE_MAP.size).toBe(9)
       expect(RESOURCE_MAP.get('notion://docs/pages')).toBeDefined()
+      expect(RESOURCE_MAP.get('notion://docs/config')).toBeDefined()
       expect(AVAILABLE_RESOURCE_URIS).toContain('notion://docs/pages')
+      expect(AVAILABLE_RESOURCE_URIS).toContain('notion://docs/config')
     })
   })
 
@@ -141,8 +143,12 @@ describe('tool-definitions', () => {
       expect(TOKEN_FREE_TOOLS.has('pages')).toBe(false)
     })
 
-    it('should precompute valid help tools (excluding help itself)', () => {
+    it('should precompute valid help tools (excluding help itself) matching enum', () => {
       expect(VALID_HELP_TOOL_NAMES.size).toBe(9)
+      const helpTool = TOOLS.find((t) => t.name === 'help')
+      const helpEnum = (helpTool!.inputSchema.properties as any).tool_name.enum
+      expect(helpEnum).toContain('config')
+      expect(helpEnum).toHaveLength(VALID_HELP_TOOL_NAMES.size)
       expect(VALID_HELP_TOOL_NAMES.has('pages')).toBe(true)
       expect(VALID_HELP_TOOL_NAMES.has('help')).toBe(false)
       expect(VALID_HELP_TOOLS_STRING).toContain('pages')

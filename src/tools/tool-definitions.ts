@@ -17,7 +17,8 @@ export const RESOURCES = [
   { uri: 'notion://docs/workspace', name: 'Workspace Tool Docs', file: 'workspace.md' },
   { uri: 'notion://docs/comments', name: 'Comments Tool Docs', file: 'comments.md' },
   { uri: 'notion://docs/content_convert', name: 'Content Convert Tool Docs', file: 'content_convert.md' },
-  { uri: 'notion://docs/file_uploads', name: 'File Uploads Tool Docs', file: 'file_uploads.md' }
+  { uri: 'notion://docs/file_uploads', name: 'File Uploads Tool Docs', file: 'file_uploads.md' },
+  { uri: 'notion://docs/config', name: 'Config Tool Docs', file: 'config.md' }
 ]
 
 // Pre-compute resources for ListResourcesRequestSchema
@@ -606,7 +607,17 @@ export const TOOLS = [
       properties: {
         tool_name: {
           type: 'string',
-          enum: ['pages', 'databases', 'blocks', 'users', 'workspace', 'comments', 'content_convert', 'file_uploads'],
+          enum: [
+            'pages',
+            'databases',
+            'blocks',
+            'users',
+            'workspace',
+            'comments',
+            'content_convert',
+            'file_uploads',
+            'config'
+          ],
           description: 'Tool to get documentation for'
         }
       },

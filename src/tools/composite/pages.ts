@@ -4,7 +4,6 @@
  */
 
 import type { Client, PageObjectResponse } from '@notionhq/client'
-import { updatePageWithParent } from '../../types/notion-extended.js'
 import { formatCover } from '../helpers/covers.js'
 import { getSchemaTypeMap, resolveDataSourceId, resolvePageSchema } from '../helpers/data-source.js'
 import { NotionMCPError, retryWithBackoff, throwUnknownAction, withErrorHandling } from '../helpers/errors.js'
@@ -699,9 +698,7 @@ async function movePage(notion: Client, input: PagesInput): Promise<MovePageResu
 
   const normalizedParentId = input.parent_id.replace(/-/g, '')
 
-  // SDK types don't include parent in UpdatePageParameters, but the API supports it.
-  // Use the typed escape hatch (notion-extended.ts) instead of `as any`.
-  await updatePageWithParent(notion, {
+  await notion.pages.move({
     page_id: input.page_id,
     parent: { type: 'page_id', page_id: normalizedParentId }
   })

@@ -1548,7 +1548,7 @@ describe('pages', () => {
   // ---------------------------------------------------------------------------
   describe('move', () => {
     it('moves page to new parent', async () => {
-      mockNotion.pages.update.mockResolvedValue({})
+      mockNotion.pages.move.mockResolvedValue({})
 
       const result = (await pages(mockNotion as any, {
         action: 'move',
@@ -1562,14 +1562,15 @@ describe('pages', () => {
         new_parent_id: 'newparent123',
         moved: true
       })
-      expect(mockNotion.pages.update).toHaveBeenCalledWith({
+      expect(mockNotion.pages.move).toHaveBeenCalledWith({
         page_id: 'page-1',
         parent: { type: 'page_id', page_id: 'newparent123' }
       })
+      expect(mockNotion.pages.update).not.toHaveBeenCalled()
     })
 
     it('normalizes parent_id by removing dashes', async () => {
-      mockNotion.pages.update.mockResolvedValue({})
+      mockNotion.pages.move.mockResolvedValue({})
 
       const result = (await pages(mockNotion as any, {
         action: 'move',
@@ -1578,10 +1579,11 @@ describe('pages', () => {
       })) as MovePageResult
 
       expect(result.new_parent_id).toBe('abcdef123456')
-      expect(mockNotion.pages.update).toHaveBeenCalledWith({
+      expect(mockNotion.pages.move).toHaveBeenCalledWith({
         page_id: 'page-1',
         parent: { type: 'page_id', page_id: 'abcdef123456' }
       })
+      expect(mockNotion.pages.update).not.toHaveBeenCalled()
     })
 
     it('throws without page_id', async () => {
