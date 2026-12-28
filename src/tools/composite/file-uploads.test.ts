@@ -394,4 +394,160 @@ describe('fileUploads', () => {
     // 'cretate' is one typo away from 'create'
     await expect(fileUploads(mockNotion as any, { action: 'cretate' as any })).rejects.toThrow("Did you mean 'create'?")
   })
+
+  describe('get_file_content', () => {
+    const dnsMod = { lookup: vi.fn() }
+
+    it('returns utf-8 text for text/json/svg content types and strips signed query string from returned url', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response('hello notion', {
+          status: 200,
+          headers: { 'content-type': 'text/plain; charset=utf-8', 'content-length': '12' }
+        })
+      )
+      dnsMod.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+
+      const { getFileContent } = await import('./file-uploads')
+      const res = await getFileContent(
+        { action: 'get_file_content', url: 'https://example.com/files/note.txt?X-Amz-Signature=secret#frag' },
+        { fetchFn: fetchMock, lookupFn: dnsMod.lookup }
+      )
+
+      expect(res).toEqual({
+        action: 'get_file_content',
+        url: 'https://example.com/files/note.txt',
+        content_type: 'text/plain; charset=utf-8',
+        size_bytes: 12,
+        encoding: 'utf-8',
+        content: 'hello notion'
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://example.com/files/note.txt?X-Amz-Signature=secret#frag',
+        expect.objectContaining({ redirect: 'manual' })
+      )
+    })
+
+    it('returns base64 for binary content types', async () => {
+      const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47])
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(bytes, {
+          status: 200,
+          headers: { 'content-type': 'image/png' }
+        })
+      )
+      dnsMod.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+
+      const { getFileContent } = await import('./file-uploads')
+      const res = await getFileContent(
+        { action: 'get_file_content', url: 'https://example.com/image.png' },
+        { fetchFn: fetchMock, lookupFn: dnsMod.lookup }
+      )
+
+      expect(res.encoding).toBe('base64')
+      expect(res.content_type).toBe('image/png')
+      expect(res.size_bytes).toBe(4)
+      expect(res.content).toBe(Buffer.from(bytes).toString('base64'))
+    })
+
+    it('rejects missing url, non-https url, and DNS resolving to private/metadata IP', async () => {
+      const { getFileContent } = await import('./file-uploads')
+      await expect(getFileContent({ action: 'get_file_content' })).rejects.toThrow(/url is required/i)
+      await expect(getFileContent({ action: 'get_file_content', url: 'http://example.com/a.txt' })).rejects.toThrow(
+        /https/i
+      )
+
+      const fetchMock = vi.fn()
+      dnsMod.lookup.mockResolvedValue([{ address: '169.254.169.254', family: 4 }])
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://rebind.example.com/secret' },
+          { fetchFn: fetchMock, lookupFn: dnsMod.lookup }
+        )
+      ).rejects.toThrow(/private|reserved|blocked/i)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('validates redirects and rejects redirect to http or private IP or exceeding max redirects', async () => {
+      const { getFileContent } = await import('./file-uploads')
+      dnsMod.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+
+      const redirectToHttp = vi.fn().mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'http://example.com/downgrade' }
+        })
+      )
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://example.com/start' },
+          { fetchFn: redirectToHttp, lookupFn: dnsMod.lookup }
+        )
+      ).rejects.toThrow(/https/i)
+
+      const tooManyRedirects = vi.fn().mockResolvedValue(
+        new Response(null, {
+          status: 302,
+          headers: { location: 'https://example.com/loop' }
+        })
+      )
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://example.com/start' },
+          { fetchFn: tooManyRedirects, lookupFn: dnsMod.lookup }
+        )
+      ).rejects.toThrow(/redirect/i)
+    })
+
+    it('rejects files over 5 MiB via Content-Length or streaming body', async () => {
+      const { getFileContent } = await import('./file-uploads')
+      dnsMod.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+      const overLimit = 5 * 1024 * 1024 + 1
+
+      const bigHeaderFetch = vi.fn().mockResolvedValue(
+        new Response('small', {
+          status: 200,
+          headers: { 'content-type': 'text/plain', 'content-length': String(overLimit) }
+        })
+      )
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://example.com/big.txt' },
+          { fetchFn: bigHeaderFetch, lookupFn: dnsMod.lookup }
+        )
+      ).rejects.toThrow(/bytes limit|too large/i)
+
+      const bigStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(3 * 1024 * 1024))
+          controller.enqueue(new Uint8Array(3 * 1024 * 1024))
+          controller.close()
+        }
+      })
+      const bigStreamFetch = vi.fn().mockResolvedValue(
+        new Response(bigStream, {
+          status: 200,
+          headers: { 'content-type': 'application/octet-stream' }
+        })
+      )
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://example.com/big.bin' },
+          { fetchFn: bigStreamFetch, lookupFn: dnsMod.lookup }
+        )
+      ).rejects.toThrow(/bytes limit|too large/i)
+    })
+
+    it('maps TimeoutError DOMException to TIMEOUT NotionMCPError', async () => {
+      const { getFileContent } = await import('./file-uploads')
+      dnsMod.lookup.mockResolvedValue([{ address: '93.184.216.34', family: 4 }])
+
+      const timeoutFetch = vi.fn().mockRejectedValue(new DOMException('timed out', 'TimeoutError'))
+      await expect(
+        getFileContent(
+          { action: 'get_file_content', url: 'https://example.com/slow.txt' },
+          { fetchFn: timeoutFetch, lookupFn: dnsMod.lookup, timeoutMs: 50 }
+        )
+      ).rejects.toMatchObject({ code: 'TIMEOUT' })
+    })
+  })
 })

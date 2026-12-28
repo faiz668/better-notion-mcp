@@ -367,6 +367,65 @@ describe('databases/containers', () => {
       expect(res.total).toBe(1)
       expect(res.results[0].Name).toBe('Task 1')
     })
+
+    it('passes filter_properties array or JSON string to dataSources.query when provided', async () => {
+      mockNotion.databases.retrieve.mockResolvedValue({
+        id: 'db-fp',
+        data_sources: [{ id: 'ds-fp' }]
+      })
+      mockNotion.dataSources.retrieve.mockResolvedValue({
+        properties: { Name: { type: 'title' }, Status: { type: 'status' } }
+      })
+      mockNotion.dataSources.query.mockResolvedValue({
+        results: [],
+        next_cursor: null,
+        has_more: false
+      })
+
+      await queryDatabase(notion, {
+        action: 'query',
+        database_id: 'db-fp',
+        filter_properties: ['title', 'Status']
+      })
+
+      expect(mockNotion.dataSources.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data_source_id: 'ds-fp',
+          filter_properties: ['title', 'Status']
+        })
+      )
+
+      mockNotion.dataSources.query.mockClear()
+      await queryDatabase(notion, {
+        action: 'query',
+        database_id: 'db-fp',
+        filter_properties: '["title", "Status"]' as any
+      })
+
+      expect(mockNotion.dataSources.query).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data_source_id: 'ds-fp',
+          filter_properties: ['title', 'Status']
+        })
+      )
+
+      mockNotion.dataSources.query.mockClear()
+      await queryDatabase(notion, {
+        action: 'query',
+        database_id: 'db-fp',
+        filter_properties: []
+      })
+
+      expect(mockNotion.dataSources.query.mock.calls[0][0]).not.toHaveProperty('filter_properties')
+
+      await expect(
+        queryDatabase(notion, {
+          action: 'query',
+          database_id: 'db-fp',
+          filter_properties: '{"a":1}' as any
+        })
+      ).rejects.toThrow(/filter_properties must be an array/i)
+    })
   })
 
   describe('createDataSource', () => {

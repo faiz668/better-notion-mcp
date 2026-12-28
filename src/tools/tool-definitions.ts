@@ -234,7 +234,13 @@ export const TOOLS = [
         filters: {
           type: 'object',
           description:
-            'Query filters (for query/aggregate/group_by/create_view/update_view actions). Supports flat key-value pairs (e.g. {"Status": "Done", "Active": true}) or official Notion filter DSL.'
+            'Query filters (for query/aggregate/group_by/create_view/update_view actions). Supports flat key-value pairs (e.g. {"Status": "Done", "Active": true}) or official Notion filter DSL (including status group_equals/group_does_not_equal and people contains/does_not_contain for users, bots, and permission groups).'
+        },
+        filter_properties: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional property names or IDs to include in query results (forward-compatible with Notion API 2026-12-01 title-only query default).'
         },
         sorts: {
           type: 'array',
@@ -261,7 +267,7 @@ export const TOOLS = [
         },
         group_by: {
           description:
-            'Group-by config: property name string (e.g. "阶段") or object {property: string, ...} for aggregate/views'
+            'Group-by config: property name string (e.g. "阶段") or object {property: string, ...} for aggregate/views. For formula properties, pass nested group_by: {type: "text"|"date"|"number"|"checkbox", ...}; inner sort is auto-defaulted to manual. Note: manual group_order/hidden_groups are not persisted by the Public Views API.'
         },
         page_id: { type: 'string', description: 'Single page ID (for update_page or delete_page)' },
         page_ids: {
@@ -561,20 +567,24 @@ export const TOOLS = [
   {
     name: 'file_uploads',
     description:
-      'Upload files to Notion.\n\nActions (required params -> optional):\n- create (filename -> content_type, mode="single"|"multi_part", number_of_parts)\n- send (file_upload_id, file_content -> part_number): base64-encoded content; single-part auto-finalizes to status=uploaded\n- complete (file_upload_id): idempotent; required only for multi_part, no-op for already-uploaded single-part\n- retrieve (file_upload_id)\n- list (-> limit)\n\nMax 10MB direct, multi-part for larger files.',
+      'Upload files to Notion and safely read file content from signed HTTPS URLs.\n\nActions (required params -> optional):\n- create (filename -> content_type, mode="single"|"multi_part", number_of_parts)\n- send (file_upload_id, file_content -> part_number): base64-encoded content; single-part auto-finalizes to status=uploaded\n- complete (file_upload_id): idempotent; required only for multi_part, no-op for already-uploaded single-part\n- retrieve (file_upload_id)\n- list (-> limit)\n- get_file_content (url): SSRF-safe download (public HTTPS only, 5 MiB max, 15s timeout); returns utf-8 text or base64 binary with content_type and size_bytes\n\nMax 10MB direct upload, multi-part for larger files.',
     annotations: {
       title: 'File Uploads',
       readOnlyHint: false,
       destructiveHint: false,
       idempotentHint: false,
-      openWorldHint: false
+      openWorldHint: true
     },
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['create', 'send', 'complete', 'retrieve', 'list']
+          enum: ['create', 'send', 'complete', 'retrieve', 'list', 'get_file_content']
+        },
+        url: {
+          type: 'string',
+          description: 'Signed public HTTPS file URL to read (for get_file_content)'
         },
         file_upload_id: { type: 'string', description: 'File upload ID (from create step)' },
         filename: { type: 'string', description: 'Filename (for create)' },

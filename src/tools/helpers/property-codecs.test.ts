@@ -301,22 +301,26 @@ describe('Property Codecs Registry', () => {
 
   describe('people codec', () => {
     const codec = PROPERTY_CODECS.people
-    it('fromNotion extracts names or falls back to ids', () => {
+    it('fromNotion extracts names or falls back to ids (including null name in 2026-12-01)', () => {
       expect(
         codec.fromNotion({
           type: 'people',
-          people: [{ name: 'Alice', id: 'u1' }, { id: 'u2' }]
+          people: [
+            { name: 'Alice', id: 'u1' },
+            { name: null, id: 'u2' },
+            { object: 'group', name: null, id: 'g1' }
+          ]
         })
-      ).toEqual(['Alice', 'u2'])
+      ).toEqual(['Alice', 'u2', 'g1'])
       expect(codec.fromNotion({ type: 'people' })).toBeUndefined()
     })
 
-    it('toNotion wraps string array', () => {
+    it('toNotion wraps string array and preserves permission group objects', () => {
       expect(codec.toNotion(['u1', 'u2'])).toEqual({
         people: [{ id: 'u1' }, { id: 'u2' }]
       })
-      expect(codec.toNotion([{ id: 'u1' }])).toEqual({
-        people: [{ id: 'u1' }]
+      expect(codec.toNotion([{ id: 'u1' }, { object: 'group', id: 'g1' }])).toEqual({
+        people: [{ id: 'u1' }, { object: 'group', id: 'g1' }]
       })
       expect(codec.toNotion('')).toEqual({ people: [] })
       expect(codec.toNotion(null)).toEqual({ people: [] })

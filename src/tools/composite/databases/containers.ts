@@ -275,6 +275,19 @@ export async function queryDatabase(notion: Client, input: DatabasesInput): Prom
   if (Array.isArray(sorts) && sorts.length > 0) {
     queryParams.sorts = sorts
   }
+  if (input.filter_properties !== undefined) {
+    const filterProperties = parseMaybeJSON(input.filter_properties, 'filter_properties')
+    if (!Array.isArray(filterProperties) || filterProperties.some((p) => typeof p !== 'string' || p.length === 0)) {
+      throw new NotionMCPError(
+        'filter_properties must be an array of non-empty property names or IDs',
+        'VALIDATION_ERROR',
+        'Pass filter_properties as e.g. ["title", "Status"].'
+      )
+    }
+    if (filterProperties.length > 0) {
+      queryParams.filter_properties = filterProperties
+    }
+  }
 
   // Fetch with pagination
   const allResults = await autoPaginate(async (cursor) => {

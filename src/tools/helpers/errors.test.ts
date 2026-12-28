@@ -187,6 +187,14 @@ describe('enhanceError', () => {
 
       expect(result.message).toBe('Unknown Notion API error')
     })
+
+    it('should not crash on DOMException numeric error codes (e.g. TimeoutError code 23)', () => {
+      const timeoutErr = new DOMException('The operation timed out.', 'TimeoutError')
+      const result = enhanceError(timeoutErr)
+
+      expect(result.code).toBe('UNKNOWN_ERROR')
+      expect(result.message).toContain('timed out')
+    })
   })
 
   describe('Network errors', () => {

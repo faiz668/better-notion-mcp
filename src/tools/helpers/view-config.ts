@@ -99,7 +99,11 @@ function normalizeGroupSort(sort: any): { type: 'manual' | 'ascending' | 'descen
     }
     return { type: 'manual' }
   }
-  if (sort && typeof sort === 'object' && sort.type) {
+  if (
+    sort &&
+    typeof sort === 'object' &&
+    (sort.type === 'manual' || sort.type === 'ascending' || sort.type === 'descending')
+  ) {
     return { type: sort.type }
   }
   return { type: 'manual' }
@@ -136,6 +140,13 @@ export function buildGroupByConfig(groupByInput: any, schema?: Record<string, an
     const schemaType = resolved ? resolved.type : 'status'
     const type = mapToGroupByPropertyType(schemaType)
 
+    if (type === 'formula') {
+      return {
+        type: 'formula',
+        property_id: propertyId
+      }
+    }
+
     const config: any = {
       type,
       property_id: propertyId,
@@ -159,6 +170,42 @@ export function buildGroupByConfig(groupByInput: any, schema?: Record<string, an
     const propertyId = groupByInput.property_id || (resolved ? resolved.id : rawProp)
     const schemaType = resolved ? resolved.type : undefined
     const type = groupByInput.type || mapToGroupByPropertyType(schemaType)
+
+    if (type === 'formula') {
+      const result: any = {
+        ...groupByInput,
+        type: 'formula',
+        property_id: propertyId
+      }
+      delete result.property
+      delete result.property_name
+      delete result.sort
+
+      if (typeof result.group_by === 'string') {
+        result.group_by = { type: result.group_by }
+      }
+
+      if (result.group_by && typeof result.group_by === 'object' && !Array.isArray(result.group_by)) {
+        const inner: any = {
+          ...result.group_by,
+          sort: normalizeGroupSort(result.group_by.sort)
+        }
+        if (inner.type === 'text' && !inner.group_by) {
+          inner.group_by = 'exact'
+        } else if (inner.type === 'date' && !inner.group_by) {
+          inner.group_by = 'day'
+        } else if (
+          inner.type === 'number' &&
+          !inner.group_by &&
+          (inner.range_start !== undefined || inner.range_end !== undefined || inner.range_size !== undefined)
+        ) {
+          inner.group_by = 'range'
+        }
+        result.group_by = inner
+      }
+
+      return result
+    }
 
     const result: any = {
       ...groupByInput,

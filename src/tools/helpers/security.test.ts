@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSafeUrl, isSafeWebUrl, wrapToolResult } from './security'
+import { isPrivateOrReservedIp, isSafeExternalDownloadUrl, isSafeUrl, isSafeWebUrl, wrapToolResult } from './security'
 
 describe('Security Utilities', () => {
   describe('isSafeUrl', () => {
@@ -257,6 +257,96 @@ describe('Security Utilities', () => {
       expect(isSafeWebUrl('http://[')).toBe(false)
       expect(isSafeWebUrl('not-a-url')).toBe(false)
       expect(isSafeWebUrl('://')).toBe(false)
+    })
+  })
+
+  describe('isPrivateOrReservedIp', () => {
+    it('identifies loopback, private, link-local, metadata, and IPv4-mapped IPv6 addresses', () => {
+      const blocked = [
+        '127.0.0.1',
+        '127.255.255.254',
+        '10.0.0.1',
+        '172.16.0.1',
+        '172.31.255.255',
+        '192.168.1.1',
+        '169.254.169.254',
+        '100.64.0.1',
+        '0.0.0.0',
+        '224.0.0.1',
+        '240.0.0.1',
+        '::',
+        '::1',
+        'fc00::1',
+        'fd12:3456::1',
+        'fe80::1',
+        'ff02::1',
+        '::ffff:127.0.0.1',
+        '::ffff:169.254.169.254',
+        '::ffff:7f00:1',
+        '0:0:0:0:0:ffff:127.0.0.1',
+        '0:0:0:0:0:ffff:7f00:1',
+        '0:0:0:0:0:0:0:1',
+        '0000:0000:0000:0000:0000:0000:0000:0000',
+        '0::1',
+        '::127.0.0.1',
+        '::7f00:1',
+        '::ffff:0:127.0.0.1',
+        '64:ff9b::127.0.0.1',
+        '64:ff9b::7f00:1',
+        '2002:7f00:0001::',
+        'fec0::1',
+        '100::1',
+        '2001:db8::1',
+        'fe80::1%eth0'
+      ]
+      for (const ip of blocked) {
+        expect(isPrivateOrReservedIp(ip), `expected ${ip} to be blocked`).toBe(true)
+      }
+    })
+
+    it('allows public IPv4 and IPv6 addresses', () => {
+      const allowed = ['1.1.1.1', '8.8.8.8', '172.15.255.255', '172.32.0.1', '100.128.0.1', '2606:4700:4700::1111']
+      for (const ip of allowed) {
+        expect(isPrivateOrReservedIp(ip), `expected ${ip} to be allowed`).toBe(false)
+      }
+    })
+  })
+
+  describe('isSafeExternalDownloadUrl', () => {
+    it('allows clean public https URLs', () => {
+      expect(isSafeExternalDownloadUrl('https://prod-files-secure.s3.us-west-2.amazonaws.com/a/b.png?sig=1')).toBe(true)
+      expect(isSafeExternalDownloadUrl('https://example.com/file.txt')).toBe(true)
+    })
+
+    it('rejects non-https protocols, credentials, localhost, internal hosts, and private IPs', () => {
+      const rejected = [
+        'http://example.com/file.txt',
+        'file:///etc/passwd',
+        'data:text/plain;base64,aGVsbG8=',
+        'https://user:pass@example.com/file.txt',
+        'https://localhost/file.txt',
+        'https://localhost./file.txt',
+        'https://sub.localhost/file.txt',
+        'https://sub.localhost./file.txt',
+        'https://metadata.google.internal/computeMetadata/v1/',
+        'https://metadata.google.internal./computeMetadata/v1/',
+        'https://service.local/file.txt',
+        'https://127.0.0.1/file.txt',
+        'https://169.254.169.254/latest/meta-data/',
+        'https://10.0.0.5/secret',
+        'https://192.168.0.1/admin',
+        'https://[::1]/secret',
+        'https://[::ffff:127.0.0.1]/secret',
+        'https://[::127.0.0.1]/secret',
+        'https://[::ffff:0:127.0.0.1]/secret',
+        'https://[64:ff9b::127.0.0.1]/secret',
+        'https://[2002:7f00:0001::]/secret',
+        ' https://example.com/file.txt',
+        '-https://example.com/file.txt'
+      ]
+      for (const url of rejected) {
+        expect(isSafeExternalDownloadUrl(url), `expected ${url} to be rejected`).toBe(false)
+      }
     })
   })
 })

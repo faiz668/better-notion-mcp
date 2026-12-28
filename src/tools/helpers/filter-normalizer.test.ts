@@ -111,13 +111,21 @@ describe('filter-normalizer', () => {
       })
     })
 
-    it('maps people values to contains', () => {
+    it('maps people values to contains (supports user, bot, and permission group IDs)', () => {
       const flat = { Assignee: 'user-uuid' }
       const normalized = normalizeFilter(mockProperties, flat)
       expect(normalized).toEqual({
         property: 'Assignee',
         people: { contains: 'user-uuid' }
       })
+    })
+
+    it('passes through native people does_not_contain and status group_equals filters unchanged', () => {
+      const peopleFilter = { property: 'Assignee', people: { does_not_contain: 'group-uuid' } }
+      expect(normalizeFilter(mockProperties, peopleFilter)).toEqual(peopleFilter)
+
+      const statusGroupFilter = { property: 'Status', status: { group_equals: 'Complete' } }
+      expect(normalizeFilter(mockProperties, statusGroupFilter)).toEqual(statusGroupFilter)
     })
 
     it('maps email, phone_number, and url values to equals', () => {

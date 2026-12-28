@@ -55,6 +55,7 @@ export interface DatabasesInput {
   // Query params
   filters?: any
   filter?: any
+  filter_properties?: string[]
   sorts?: any[]
   limit?: number
   search?: string

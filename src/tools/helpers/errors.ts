@@ -231,7 +231,7 @@ const NOTION_ERROR_MAP: Record<string, { message: string; code: string; suggesti
  */
 function mapNotionError(error: any, context?: { tool?: string }): NotionMCPError | null {
   if (!error || typeof error !== 'object') return null
-  if (!error.code) return null
+  if (typeof error.code !== 'string' || !error.code) return null
 
   const validationError = mapValidationError(error)
   if (validationError) return validationError

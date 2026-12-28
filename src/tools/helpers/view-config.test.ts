@@ -68,6 +68,12 @@ describe('view-config helper', () => {
       name: '是否紧急',
       type: 'checkbox',
       checkbox: {}
+    },
+    计算公式: {
+      id: 'formula-id',
+      name: '计算公式',
+      type: 'formula',
+      formula: { expression: 'prop("预计工时") * 2' }
     }
   }
 
@@ -200,6 +206,129 @@ describe('view-config helper', () => {
         property_id: 'unknown-id',
         group_by: 'option',
         sort: { type: 'manual' }
+      })
+    })
+
+    it('should normalize formula nested group_by for text, date, number, and checkbox with inner sort', () => {
+      expect(
+        buildGroupByConfig(
+          {
+            property: '计算公式',
+            group_by: { type: 'text' }
+          },
+          mockSchema
+        )
+      ).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        group_by: {
+          type: 'text',
+          group_by: 'exact',
+          sort: { type: 'manual' }
+        }
+      })
+
+      expect(
+        buildGroupByConfig(
+          {
+            property: '计算公式',
+            group_by: { type: 'date', sort: 'ascending' }
+          },
+          mockSchema
+        )
+      ).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        group_by: {
+          type: 'date',
+          group_by: 'day',
+          sort: { type: 'ascending' }
+        }
+      })
+
+      expect(
+        buildGroupByConfig(
+          {
+            property: '计算公式',
+            group_by: { type: 'number', range_start: 0, range_end: 100, range_size: 20 }
+          },
+          mockSchema
+        )
+      ).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        group_by: {
+          type: 'number',
+          group_by: 'range',
+          range_start: 0,
+          range_end: 100,
+          range_size: 20,
+          sort: { type: 'manual' }
+        }
+      })
+
+      expect(
+        buildGroupByConfig(
+          {
+            property: '计算公式',
+            group_by: { type: 'checkbox' }
+          },
+          mockSchema
+        )
+      ).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        group_by: {
+          type: 'checkbox',
+          sort: { type: 'manual' }
+        }
+      })
+    })
+
+    it('should preserve explicit inner group_by options and hide_empty_groups on formula group_by', () => {
+      const config = buildGroupByConfig(
+        {
+          property: '计算公式',
+          hide_empty_groups: true,
+          group_by: { type: 'text', group_by: 'alphabet_prefix', sort: { type: 'descending' } }
+        },
+        mockSchema
+      )
+      expect(config).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        hide_empty_groups: true,
+        group_by: {
+          type: 'text',
+          group_by: 'alphabet_prefix',
+          sort: { type: 'descending' }
+        }
+      })
+    })
+
+    it('should omit outer sort for string formula input and promote string inner group_by with validated sort', () => {
+      expect(buildGroupByConfig('计算公式', mockSchema)).toEqual({
+        type: 'formula',
+        property_id: 'formula-id'
+      })
+
+      expect(
+        buildGroupByConfig(
+          {
+            property: '计算公式',
+            group_by: 'date',
+            sort: { type: 'bogus' }
+          },
+          mockSchema
+        )
+      ).toEqual({
+        type: 'formula',
+        property_id: 'formula-id',
+        group_by: {
+          type: 'date',
+          group_by: 'day',
+          sort: { type: 'manual' }
+        }
       })
     })
   })
