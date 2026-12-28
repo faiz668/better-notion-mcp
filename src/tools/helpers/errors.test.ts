@@ -121,6 +121,36 @@ describe('enhanceError', () => {
       expect(JSON.stringify(result.details)).not.toContain('sk-12345')
     })
 
+    it('should give formula-specific guidance when validation_error reports invalid property in formula', () => {
+      const result = enhanceError({
+        code: 'validation_error',
+        message: 'validation failed',
+        body: {
+          message: 'Type error in formula "待收集金币": 习惯完成 is not a valid property. 日期 is not a valid property.'
+        }
+      })
+
+      expect(result.code).toBe('VALIDATION_ERROR')
+      expect(result.suggestion).toContain('10')
+      expect(result.suggestion).toContain('2 hops')
+      expect(result.suggestion).toContain('read access')
+    })
+
+    it('should not shadow formula errors containing "title" or "rich_text"', () => {
+      const result = enhanceError({
+        code: 'validation_error',
+        message: 'validation failed',
+        body: {
+          message: 'Type error in formula "Subtitle": title is not a valid property.'
+        }
+      })
+
+      expect(result.code).toBe('VALIDATION_ERROR')
+      expect(result.suggestion).toContain('10')
+      expect(result.suggestion).toContain('2 hops')
+      expect(result.suggestion).not.toContain('auto-converts')
+    })
+
     it('should handle rate_limited error', () => {
       const result = enhanceError({ code: 'rate_limited', message: 'rate limited' })
 

@@ -161,7 +161,12 @@ function mapValidationError(error: any): NotionMCPError | null {
   let suggestion = 'Check the API documentation for valid parameter formats'
 
   // Detect common property format mistakes and provide specific guidance
-  if (bodyMessage.includes('rich_text') || bodyMessage.includes('title')) {
+  // Check formula type errors before generic substring checks so formulas/properties
+  // containing "title" or "rich_text" still receive formula-specific guidance.
+  if (/type error in formula/i.test(bodyMessage) && /is not a valid property/i.test(bodyMessage)) {
+    suggestion =
+      'Formula validation could not resolve a referenced property. Check: (1) exact property name/case on the source or related data source, (2) integration read access to every related data source along the relation, (3) Notion API limit of up to 2 hops and 10 total reachable data sources (including the source data source) — when a data source has more than 10 reachable data sources, Notion API only loads 10 during validation and rejects references to the rest even if the formula saves in the Notion UI.'
+  } else if (bodyMessage.includes('rich_text') || bodyMessage.includes('title')) {
     suggestion =
       'Property format error. For database page properties, use simple values: {"Name": "text", "Status": "value", "Tags": ["a","b"], "Count": 42, "Done": true, "Due": "2025-01-15"}. The server auto-converts to Notion format.'
   } else if (bodyMessage.includes('property')) {

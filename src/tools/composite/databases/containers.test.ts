@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { schemaCache } from '../../helpers/data-source.js'
 import * as RichText from '../../helpers/richtext.js'
 import {
   createDatabase,
@@ -32,6 +33,7 @@ describe('databases/containers', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    schemaCache.clear()
   })
 
   describe('normalizePropertyOptions', () => {
@@ -456,6 +458,46 @@ describe('databases/containers', () => {
         data_source_id: 'ds-123',
         updated: true
       })
+    })
+
+    it('invalidates schemaCache entries matching hyphenated or compact data_source_id', async () => {
+      const hyphenatedId = '4444f4cf-c8e2-81e1-b710-000b7215353a'
+      const compactId = '4444f4cfc8e281e1b710000b7215353a'
+      const otherId = '11111111-1111-1111-1111-111111111111'
+      schemaCache.set(hyphenatedId, { properties: { Old: { type: 'title' } }, expiresAt: Date.now() + 60_000 })
+      schemaCache.set(compactId, { properties: { OldCompact: { type: 'title' } }, expiresAt: Date.now() + 60_000 })
+      schemaCache.set(otherId, { properties: { Keep: { type: 'title' } }, expiresAt: Date.now() + 60_000 })
+      mockNotion.dataSources.update.mockResolvedValueOnce({})
+
+      await updateDataSource(notion, {
+        action: 'update_data_source',
+        data_source_id: compactId,
+        properties: {
+          Total: { formula: { expression: 'prop("Items").map(current.prop("Coins")).sum()' } }
+        }
+      })
+
+      expect(schemaCache.has(hyphenatedId)).toBe(false)
+      expect(schemaCache.has(compactId)).toBe(false)
+      expect(schemaCache.has(otherId)).toBe(true)
+    })
+
+    it('leaves schemaCache intact when dataSources.update rejects', async () => {
+      const dsId = '4444f4cf-c8e2-81e1-b710-000b7215353a'
+      schemaCache.set(dsId, { properties: { Existing: { type: 'title' } }, expiresAt: Date.now() + 60_000 })
+      mockNotion.dataSources.update.mockRejectedValueOnce(new Error('API error'))
+
+      await expect(
+        updateDataSource(notion, {
+          action: 'update_data_source',
+          data_source_id: dsId,
+          properties: {
+            Bad: { formula: { expression: 'prop("Missing")' } }
+          }
+        })
+      ).rejects.toThrowError('API error')
+
+      expect(schemaCache.has(dsId)).toBe(true)
     })
   })
 

@@ -5,7 +5,7 @@
 
 import type { Client } from '@notionhq/client'
 import { formatCover } from '../../helpers/covers.js'
-import { getDataSourceSchema, resolveDataSourceId } from '../../helpers/data-source.js'
+import { getDataSourceSchema, resolveDataSourceId, schemaCache } from '../../helpers/data-source.js'
 import { NotionMCPError } from '../../helpers/errors.js'
 import { formatIcon } from '../../helpers/icons.js'
 import { normalizeId } from '../../helpers/id.js'
@@ -381,6 +381,15 @@ export async function updateDataSource(notion: Client, input: DatabasesInput): P
     data_source_id: input.data_source_id,
     ...updates
   })
+
+  // Invalidate cached schema so subsequent databases(action="get") reads back
+  // the updated properties/formulas instead of stale pre-update data.
+  const normalizedDsId = normalizeId(input.data_source_id)
+  for (const key of schemaCache.keys()) {
+    if (normalizeId(key) === normalizedDsId) {
+      schemaCache.delete(key)
+    }
+  }
 
   return {
     action: 'update_data_source',
